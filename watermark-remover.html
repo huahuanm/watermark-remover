@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能水印去除器 - 批量自动处理</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0d1117;color:#c9d1d9;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px}
+  .header{text-align:center;margin-bottom:20px}
+  .header h1{font-size:30px;background:linear-gradient(135deg,#58a6ff,#bc8cff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:6px}
+  .header p{color:#8b949e;font-size:14px}
+  .container{width:100%;max-width:1200px;display:flex;flex-direction:column;gap:16px}
+  .panel{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:20px}
+  .panel h2{font-size:16px;color:#e6edf3;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+  .badge{font-size:11px;background:#238636;color:#fff;padding:2px 8px;border-radius:10px;font-weight:500}
+  .badge.auto{background:#1f6feb}
+
+  /* Upload area */
+  .drop-zone{border:2px dashed #30363d;border-radius:10px;padding:50px 20px;text-align:center;cursor:pointer;transition:all .3s;background:#0d1117}
+  .drop-zone:hover,.drop-zone.drag-over{border-color:#58a6ff;background:#1f6feb08}
+  .drop-zone svg{width:44px;height:44px;color:#58a6ff;margin-bottom:10px;opacity:.8}
+  .drop-zone p{color:#8b949e;font-size:14px}
+  .drop-zone .hint{color:#484f58;font-size:12px;margin-top:4px}
+  .drop-zone input{display:none}
+
+  /* File list */
+  .file-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .file-tag{background:#21262d;border:1px solid #30363d;border-radius:6px;padding:6px 12px;font-size:13px;display:flex;align-items:center;gap:8px;color:#c9d1d9}
+  .file-tag .remove{color:#f85149;cursor:pointer;font-weight:bold;font-size:16px}
+  .file-tag .name{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .file-tag.processed{border-color:#238636}
+  .file-tag .status{font-size:11px;color:#8b949e}
+  .file-tag .status.done{color:#3fb950}
+
+  /* Controls */
+  .controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .controls label{font-size:12px;color:#8b949e;display:flex;align-items:center;gap:6px}
+  .controls select,.controls input[type=range]{background:#21262d;border:1px solid #30363d;color:#c9d1d9;padding:6px 10px;border-radius:6px;font-size:13px}
+  .controls input[type=range]{width:100px;accent-color:#58a6ff}
+  .val{color:#58a6ff;font-size:12px;min-width:32px}
+
+  .btn{padding:8px 18px;border-radius:6px;border:none;cursor:pointer;font-size:13px;font-weight:500;transition:all .2s;white-space:nowrap}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-primary{background:#238636;color:#fff}
+  .btn-primary:hover:not(:disabled){background:#2ea043}
+  .btn-blue{background:#1f6feb;color:#fff}
+  .btn-blue:hover:not(:disabled){background:#388bfd}
+  .btn-outline{background:transparent;border:1px solid #30363d;color:#c9d1d9}
+  .btn-outline:hover:not(:disabled){background:#21262d}
+  .btn-ghost{background:transparent;color:#8b949e}
+  .btn-ghost:hover{color:#c9d1d9}
+
+  /* Results grid */
+  .results-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:12px}
+  .result-card{background:#0d1117;border:1px solid #30363d;border-radius:10px;overflow:hidden}
+  .result-card .img-wrap{position:relative;overflow:hidden;cursor:pointer;aspect-ratio:4/3;background:#161b22}
+  .result-card .img-wrap img{width:100%;height:100%;object-fit:contain;transition:opacity .3s}
+  .result-card .img-wrap:hover .overlay{opacity:1}
+  .result-card .overlay{position:absolute;inset:0;background:#000000b0;display:flex;align-items:center;justify-content:center;gap:8px;opacity:0;transition:opacity .2s}
+  .result-card .info{padding:8px 12px;font-size:12px;color:#8b949e;display:flex;justify-content:space-between;align-items:center}
+  .result-card .info .detected{color:#d29922;font-size:11px}
+
+  /* Progress */
+  .progress-wrap{margin-top:12px;display:none}
+  .progress-bar{height:4px;background:#21262d;border-radius:2px;overflow:hidden}
+  .progress-fill{height:100%;background:linear-gradient(90deg,#1f6feb,#58a6ff);border-radius:2px;transition:width .3s}
+  .progress-text{font-size:12px;color:#8b949e;margin-top:4px}
+
+  /* Toast */
+  .toast{position:fixed;top:20px;right:20px;background:#238636;color:#fff;padding:12px 24px;border-radius:8px;font-size:14px;z-index:999;animation:slideIn .3s ease;display:none}
+  @keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+
+  /* Compare mode */
+  .compare-mode{display:flex;gap:12px;margin-top:12px}
+  .compare-mode .compare-panel{flex:1;text-align:center}
+  .compare-mode .compare-panel img{max-width:100%;max-height:500px;border-radius:8px;border:1px solid #30363d}
+  .compare-mode .compare-panel span{display:block;font-size:12px;color:#8b949e;margin-top:4px}
+
+  @media(max-width:768px){.results-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>智能水印去除器</h1>
+  <p>上传多张图片 → AI自动识别水印 → 批量去除 → 一键下载</p>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="container">
+  <!-- Upload -->
+  <div class="panel" id="uploadPanel">
+    <h2>步骤一：上传图片<span class="badge auto">支持批量</span></h2>
+    <div class="drop-zone" id="dropZone">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <p>拖拽多张图片到此处，或点击上传</p>
+      <p class="hint">支持 JPG/PNG/WebP，单文件最大 30MB，可多选</p>
+      <input type="file" id="fileInput" accept="image/*" multiple hidden>
+    </div>
+    <div class="file-list" id="fileList"></div>
+    <div class="controls" id="controls" style="display:none">
+      <label>检测模式
+        <select id="detectMode">
+          <option value="auto">智能检测（推荐）</option>
+          <option value="text">文字水印</option>
+          <option value="logo">Logo/图案水印</option>
+          <option value="tile">平铺/重复水印</option>
+          <option value="corner">边角水印</option>
+        </select>
+      </label>
+      <label>敏感度
+        <input type="range" id="sensitivity" min="1" max="10" value="5">
+        <span class="val" id="sensVal">5</span>
+      </label>
+      <label>填充半径
+        <input type="range" id="fillRadius" min="2" max="20" value="8">
+        <span class="val" id="radiusVal">8px</span>
+      </label>
+      <button class="btn btn-blue" id="btnDetect">扫描分析水印</button>
+      <button class="btn btn-primary" id="btnProcess" disabled>批量去除水印</button>
+      <button class="btn btn-outline" id="btnManual">手动微调</button>
+    </div>
+  </div>
+
+  <!-- Preview -->
+  <div class="panel" id="previewPanel" style="display:none">
+    <h2>步骤二：查看检测结果<span class="badge" id="detectCount">0处水印</span></h2>
+    <div class="results-grid" id="previewGrid"></div>
+    <div class="controls" style="margin-top:12px">
+      <button class="btn btn-primary" id="btnProcessAll">全部去除</button>
+      <button class="btn btn-outline" id="btnDownloadAll" disabled>下载全部结果</button>
+      <button class="btn btn-ghost" id="btnClear">清空重来</button>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+    <div class="progress-text" id="progressText">准备中...</div>
+  </div>
+
+  <!-- Comparison -->
+  <div class="panel" id="comparePanel" style="display:none">
+    <h2>步骤三：对比与下载</h2>
+    <div class="compare-mode" id="compareContent"></div>
+  </div>
+</div>
+
+<!-- Manual editing overlay -->
+<div id="manualModal" style="display:none;position:fixed;inset:0;background:#000000e0;z-index:100;flex-direction:column">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 24px;background:#161b22;border-bottom:1px solid #30363d">
+    <span style="color:#e6edf3;font-size:16px">手动微调水印区域</span>
+    <div style="display:flex;gap:8px;align-items:center">
+      <span style="color:#8b949e;font-size:13px">画笔大小</span>
+      <input type="range" id="manualBrushSize" min="3" max="60" value="20" style="accent-color:#58a6ff;width:100px">
+      <span class="val" id="manualBrushVal">20px</span>
+      <button class="btn btn-outline" id="btnManualDraw" style="background:#1f6feb;color:#fff">涂抹</button>
+      <button class="btn btn-outline" id="btnManualErase">擦除</button>
+      <button class="btn btn-ghost" id="btnManualUndo">撤销</button>
+      <button class="btn btn-primary" id="btnManualDone">完成</button>
+      <button class="btn btn-ghost" id="btnManualClose" style="color:#f85149">关闭</button>
+    </div>
+  </div>
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto">
+    <canvas id="manualCanvas" style="max-width:95%;max-height:85vh;cursor:crosshair;border-radius:6px"></canvas>
+  </div>
+</div>
+
+<script>
+// ==================== DOM ====================
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const fileListEl = document.getElementById('fileList');
+const controls = document.getElementById('controls');
+const previewPanel = document.getElementById('previewPanel');
+const previewGrid = document.getElementById('previewGrid');
+const detectCount = document.getElementById('detectCount');
+const progressWrap = document.getElementById('progressWrap');
+const progressFill = document.getElementById('progressFill');
+const progressText = document.getElementById('progressText');
+const comparePanel = document.getElementById('comparePanel');
+const compareContent = document.getElementById('compareContent');
+const toast = document.getElementById('toast');
+const manualModal = document.getElementById('manualModal');
+const manualCanvas = document.getElementById('manualCanvas');
+const mctx = manualCanvas.getContext('2d', { willReadFrequently: true });
+
+// ==================== State ====================
+let files = [];           // { file, img, mask, result, detectedRegions, id }
+let currentManualId = null;
+let manualDrawMode = 'draw';
+let manualBrushSize = 20;
+let manualUndoStack = [];
+let manualIsDrawing = false;
+
+// ==================== Upload ====================
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  addFiles([...e.dataTransfer.files]);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) { addFiles([...fileInput.files]); fileInput.value = ''; }
+});
+
+async function addFiles(newFiles) {
+  const valid = newFiles.filter(f => f.type.match(/image\/(jpeg|png|webp)/));
+  if (valid.length !== newFiles.length) toastMsg('部分文件格式不支持，已跳过');
+
+  for (const f of valid) {
+    if (f.size > 30 * 1024 * 1024) { toastMsg(`${f.name} 超过30MB，已跳过`); continue; }
+    const img = await loadImage(f);
+    const id = Date.now() + Math.random();
+    files.push({ file: f, img, mask: null, result: null, detectedRegions: null, id, name: f.name });
+  }
+
+  if (files.length > 0) { controls.style.display = 'flex'; renderFileList(); }
+}
+
+function loadImage(file) {
+  return new Promise(resolve => {
+    const reader = new FileReader();
+    reader.onload = () => { const img = new Image(); img.onload = () => resolve(img); img.src = reader.result; };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderFileList() {
+  fileListEl.innerHTML = files.map((f, i) => `
+    <div class="file-tag ${f.result ? 'processed' : ''}">
+      <span class="name">${f.name}</span>
+      <span class="status ${f.result ? 'done' : ''}">${f.result ? '✓' : f.mask ? '已扫描' : '待处理'}</span>
+      <span class="remove" data-idx="${i}">&times;</span>
+    </div>
+  `).join('');
+  fileListEl.querySelectorAll('.remove').forEach(el => el.addEventListener('click', e => {
+    const idx = parseInt(e.target.dataset.idx); files.splice(idx, 1); renderFileList();
+    if (files.length === 0) { controls.style.display = 'none'; previewPanel.style.display = 'none'; }
+  }));
+}
+
+// ==================== Watermark Detection ====================
+function detectWatermarks(img, mode, sensitivity) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const maxDim = 1200;
+  let sw = w, sh = h;
+  if (Math.max(w, h) > maxDim) { const r = maxDim / Math.max(w, h); sw = Math.floor(w * r); sh = Math.floor(h * r); }
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, sw, sh);
+  const data = cx.getImageData(0, 0, sw, sh).data;
+
+  const mask = new Uint8Array(sw * sh);
+  const regions = [];
+  const threshold = 0.55 + sensitivity * 0.045; // sensitivity 1..10 → 0.6..1.0
+
+  // Convert to grayscale for analysis
+  const gray = new Float32Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) {
+    gray[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+  }
+
+  const steps = mode === 'corner' ? detectCorner : mode === 'text' ? detectText : mode === 'logo' ? detectLogo : mode === 'tile' ? detectTile : detectSmart;
+
+  if (mode === 'auto') {
+    // Try all strategies and merge
+    const results = [detectText(gray, sw, sh, data, threshold), detectLogo(gray, sw, sh, data, threshold * 1.1), detectCorner(gray, sw, sh, data, threshold), detectTile(gray, sw, sh, data, threshold * 0.9)];
+    for (const r of results) {
+      for (const px of r.maskIndices) mask[px] = 1;
+      regions.push(...r.regions);
+    }
+  } else {
+    const result = steps(gray, sw, sh, data, threshold);
+    for (const px of result.maskIndices) mask[px] = 1;
+    regions.push(...result.regions);
+  }
+
+  // Merge nearby masked pixels into cohesive regions
+  const mergedRegions = mergeRegions(mask, sw, sh, regions);
+  return { mask, regions: mergedRegions, sw, sh, scaleX: w / sw, scaleY: h / sh };
+}
+
+function detectSmart(gray, sw, sh, data, thresh) {
+  return detectText(gray, sw, sh, data, thresh); // Smart defaults to text + logo combined
+}
+
+function detectText(gray, sw, sh, data, thresh) {
+  const maskIndices = new Set();
+  const regions = [];
+
+  // Text watermarks are typically: light colored, semi-transparent, constant brightness
+  // Detect pixels that are significantly brighter than local average
+  const kernel = 15;
+  for (let y = kernel; y < sh - kernel; y++) {
+    for (let x = kernel; x < sw - kernel; x++) {
+      const idx = y * sw + x;
+      const px = gray[idx];
+
+      // Calculate local average
+      let sum = 0, cnt = 0;
+      for (let dy = -kernel; dy <= kernel; dy++) {
+        for (let dx = -kernel; dx <= kernel; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          sum += gray[(y + dy) * sw + (x + dx)]; cnt++;
+        }
+      }
+      const localAvg = sum / cnt;
+
+      // Watermark pixels: brighter than local avg + low saturation
+      const pi = idx * 4;
+      const r = data[pi], g = data[pi + 1], b = data[pi + 2];
+      const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+      const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+
+      if (px > localAvg + 30 * thresh && sat < 0.25 && px > 130) {
+        maskIndices.add(idx);
+      }
+    }
+  }
+
+  // Expand detected areas slightly
+  return expandMask(maskIndices, sw, sh, regions, 'text');
+}
+
+function detectLogo(gray, sw, sh, data, thresh) {
+  const maskIndices = new Set();
+  const regions = [];
+
+  // Logo watermarks: distinct color clusters, sharp edges, semi-transparent
+  // Use edge detection + variance analysis
+  const edgeMap = new Float32Array(sw * sh);
+  for (let y = 1; y < sh - 1; y++) {
+    for (let x = 1; x < sw - 1; x++) {
+      const idx = y * sw + x;
+      const gx = Math.abs(gray[(y - 1) * sw + x] - gray[(y + 1) * sw + x]);
+      const gy = Math.abs(gray[y * sw + (x - 1)] - gray[y * sw + (x + 1)]);
+      edgeMap[idx] = Math.sqrt(gx * gx + gy * gy);
+    }
+  }
+
+  // Find connected edge regions (likely logos)
+  const edgeThreshold = 18 * thresh;
+  const visited = new Uint8Array(sw * sh);
+  for (let y = 5; y < sh - 5; y++) {
+    for (let x = 5; x < sw - 5; x++) {
+      const idx = y * sw + x;
+      if (visited[idx] || edgeMap[idx] < edgeThreshold) continue;
+
+      // BFS to find connected edge region
+      const component = [];
+      const queue = [idx];
+      visited[idx] = 1;
+      while (queue.length > 0) {
+        const ci = queue.shift();
+        component.push(ci);
+        const cx = ci % sw, cy = Math.floor(ci / sw);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || nx >= sw || ny < 0 || ny >= sh) continue;
+          const ni = ny * sw + nx;
+          if (!visited[ni] && edgeMap[ni] >= edgeThreshold) { visited[ni] = 1; queue.push(ni); }
+        }
+      }
+
+      // Small to medium edge clusters = potential logo
+      if (component.length > 30 && component.length < sw * sh * 0.15) {
+        // Get bounding box
+        let minX = sw, minY = sh, maxX = 0, maxY = 0;
+        for (const ci of component) { const cx = ci % sw, cy = Math.floor(ci / sw); minX = Math.min(minX, cx); minY = Math.min(minY, cy); maxX = Math.max(maxX, cx); maxY = Math.max(maxY, cy); }
+        // Fill the interior of the bounding box
+        for (let py = minY; py <= maxY; py++)
+          for (let px = minX; px <= maxX; px++)
+            maskIndices.add(py * sw + px);
+        regions.push({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+      }
+    }
+  }
+  return { maskIndices, regions };
+}
+
+function detectCorner(gray, sw, sh, data, thresh) {
+  const maskIndices = new Set();
+  const regions = [];
+  const margin = Math.floor(Math.min(sw, sh) * 0.15);
+  const corners = [
+    [0, 0, margin * 2, margin],
+    [0, sh - margin, margin * 2, margin],
+    [sw - margin * 2, 0, margin * 2, margin],
+    [sw - margin * 2, sh - margin, margin * 2, margin],
+  ];
+
+  for (const [cx, cy, cw, ch] of corners) {
+    let sum = 0, cnt = 0;
+    for (let y = cy; y < Math.min(cy + ch, sh); y++)
+      for (let x = cx; x < Math.min(cx + cw, sw); x++)
+        sum += gray[y * sw + x]; cnt++;
+
+    const avg = sum / cnt;
+    // Check if corner region has significantly different brightness
+    const globalAvg = gray.reduce((a, b) => a + b, 0) / gray.length;
+    if (Math.abs(avg - globalAvg) > 30 * thresh) {
+      for (let y = cy; y < Math.min(cy + ch, sh); y++)
+        for (let x = cx; x < Math.min(cx + cw, sw); x++)
+          maskIndices.add(y * sw + x);
+      regions.push({ x: cx, y: cy, w: cw, h: ch });
+    }
+  }
+  return { maskIndices, regions };
+}
+
+function detectTile(gray, sw, sh, data, thresh) {
+  const maskIndices = new Set();
+  const regions = [];
+
+  // Tiled watermarks: find repeating patterns via auto-correlation
+  // Simplified: find regularly spaced bright spots
+  const brightSpots = [];
+  for (let y = 10; y < sh - 10; y += 8) {
+    for (let x = 10; x < sw - 10; x += 8) {
+      const idx = y * sw + x;
+      if (gray[idx] > 200 * thresh) {
+        // Check neighborhood for similar bright spots at regular intervals
+        brightSpots.push({ x, y, v: gray[idx] });
+      }
+    }
+  }
+
+  // Group bright spots that form a grid pattern
+  if (brightSpots.length > 3) {
+    // Estimate grid spacing
+    const xs = brightSpots.map(s => s.x).sort((a, b) => a - b);
+    const ys = brightSpots.map(s => s.y).sort((a, b) => a - b);
+    let dx = 0, dy = 0;
+    for (let i = 1; i < Math.min(10, xs.length); i++) dx += xs[i] - xs[i - 1];
+    dx /= Math.min(9, xs.length - 1);
+    for (let i = 1; i < Math.min(10, ys.length); i++) dy += ys[i] - ys[i - 1];
+    dy /= Math.min(9, ys.length - 1);
+
+    if (dx > 30 && dy > 30) {
+      // Tile pattern found - mark all grid intersections
+      for (let y = dy; y < sh; y += Math.round(dy)) {
+        for (let x = dx; x < sw; x += Math.round(dx)) {
+          const r = Math.floor(Math.min(dx, dy) * 0.15);
+          for (let py = Math.max(0, y - r); py < Math.min(sh, y + r); py++)
+            for (let px = Math.max(0, x - r); px < Math.min(sw, x + r); px++)
+              maskIndices.add(py * sw + px);
+        }
+      }
+      regions.push({ x: 0, y: 0, w: sw, h: sh, note: 'tile' });
+    }
+  }
+  return { maskIndices, regions };
+}
+
+function expandMask(maskIndices, sw, sh, regions, label) {
+  // Dilate mask by 2px and find connected components
+  const dilated = new Set(maskIndices);
+  for (const idx of maskIndices) {
+    const x = idx % sw, y = Math.floor(idx / sw);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < sw && ny >= 0 && ny < sh) dilated.add(ny * sw + nx);
+    }
+  }
+  return { maskIndices: dilated, regions };
+}
+
+function mergeRegions(mask, sw, sh, existingRegions) {
+  if (existingRegions.length > 0) return existingRegions;
+  // Find connected components in mask
+  const visited = new Uint8Array(sw * sh);
+  const regions = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i] === 0 || visited[i]) continue;
+    const component = [];
+    const queue = [i];
+    visited[i] = 1;
+    while (queue.length) {
+      const ci = queue.shift(); component.push(ci);
+      const x = ci % sw, y = Math.floor(ci / sw);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= sw || ny < 0 || ny >= sh) continue;
+        const ni = ny * sw + nx;
+        if (!visited[ni] && mask[ni]) { visited[ni] = 1; queue.push(ni); }
+      }
+    }
+    if (component.length > 20) {
+      let mx = sw, my = sh, Mx = 0, My = 0;
+      for (const ci of component) { const cx = ci % sw, cy = Math.floor(ci / sw); mx = Math.min(mx, cx); my = Math.min(my, cy); Mx = Math.max(Mx, cx); My = Math.max(My, cy); }
+      regions.push({ x: mx, y: my, w: Mx - mx + 1, h: My - my + 1 });
+    }
+  }
+  return regions;
+}
+
+// ==================== Inpainting ====================
+function inpaint(img, mask, sw, sh) {
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, sw, sh);
+  const idata = cx.getImageData(0, 0, sw, sh);
+  const pixels = idata.data;
+
+  // Process masked pixels
+  const masked = [];
+  for (let i = 0; i < mask.length; i++) if (mask[i]) masked.push(i);
+
+  if (masked.length === 0) return { result: cx.getImageData(0, 0, sw, sh), count: 0 };
+
+  // For each masked pixel, sample surrounding unmasked pixels
+  for (const idx of masked) {
+    const y = Math.floor(idx / sw), x = idx % sw;
+    let r = 0, g = 0, b = 0, a = 0, count = 0;
+
+    for (let ring = 1; ring <= 30 && count < 12; ring++) {
+      // Sample 8 directions at current ring
+      for (const [dx, dy] of [[ring, 0], [-ring, 0], [0, ring], [0, -ring], [ring, ring], [-ring, -ring], [ring, -ring], [-ring, ring]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= sw || ny < 0 || ny >= sh) continue;
+        const ni = ny * sw + nx;
+        if (mask[ni]) continue;
+        const pi = ni * 4;
+        r += pixels[pi]; g += pixels[pi + 1]; b += pixels[pi + 2]; a += pixels[pi + 3];
+        count++;
+      }
+      if (count >= 8) break;
+    }
+
+    if (count > 0) {
+      pixels[idx * 4] = Math.round(r / count);
+      pixels[idx * 4 + 1] = Math.round(g / count);
+      pixels[idx * 4 + 2] = Math.round(b / count);
+      pixels[idx * 4 + 3] = Math.round(a / count);
+    }
+  }
+
+  // Light smoothing pass on recovered areas
+  const smoothed = new Uint8ClampedArray(pixels);
+  for (const idx of masked) {
+    const y = Math.floor(idx / sw), x = idx % sw;
+    let r = 0, g = 0, b = 0, a = 0, count = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= sw || ny < 0 || ny >= sh) continue;
+        const pi = (ny * sw + nx) * 4;
+        r += smoothed[pi]; g += smoothed[pi + 1]; b += smoothed[pi + 2]; a += smoothed[pi + 3];
+        count++;
+      }
+    }
+    pixels[idx * 4] = Math.round(r / count);
+    pixels[idx * 4 + 1] = Math.round(g / count);
+    pixels[idx * 4 + 2] = Math.round(b / count);
+    pixels[idx * 4 + 3] = Math.round(a / count);
+  }
+
+  return { result: new ImageData(pixels, sw, sh), count: masked.length };
+}
+
+// ==================== Scan Button ====================
+document.getElementById('btnDetect').addEventListener('click', async () => {
+  if (files.length === 0) return toastMsg('请先上传图片');
+  const mode = document.getElementById('detectMode').value;
+  const sensitivity = parseInt(document.getElementById('sensitivity').value);
+
+  progressWrap.style.display = 'block';
+  let processed = 0;
+  for (const f of files) {
+    progressText.textContent = `正在扫描：${f.name}...`;
+    progressFill.style.width = `${(processed / files.length) * 100}%`;
+
+    const detectResult = detectWatermarks(f.img, mode, sensitivity);
+    f.mask = detectResult.mask;
+    f.detectedRegions = detectResult.regions;
+    f.sw = detectResult.sw;
+    f.sh = detectResult.sh;
+    f.scaleX = detectResult.scaleX;
+    f.scaleY = detectResult.scaleY;
+    processed++;
+  }
+
+  progressFill.style.width = '100%';
+  progressText.textContent = `扫描完成！共分析 ${files.length} 张图片`;
+  setTimeout(() => { progressWrap.style.display = 'none'; }, 1500);
+
+  renderPreviews();
+  previewPanel.style.display = 'block';
+});
+
+function renderPreviews() {
+  let totalRegions = 0;
+  previewGrid.innerHTML = files.map((f, i) => {
+    const regions = f.detectedRegions || [];
+    totalRegions += regions.length;
+
+    // Draw mask preview on canvas
+    const c = document.createElement('canvas'); c.width = f.sw; c.height = f.sh;
+    const cx = c.getContext('2d'); cx.drawImage(f.img, 0, 0, f.sw, f.sh);
+    if (f.mask) {
+      const overlay = cx.getImageData(0, 0, f.sw, f.sh);
+      for (let j = 0; j < f.mask.length; j++) {
+        if (f.mask[j]) { overlay.data[j * 4] = Math.min(255, overlay.data[j * 4] + 60); overlay.data[j * 4 + 1] = Math.max(0, overlay.data[j * 4 + 1] - 30); }
+      }
+      cx.putImageData(overlay, 0, 0);
+      // Draw region boxes
+      cx.strokeStyle = '#ff4d4d'; cx.lineWidth = 2;
+      for (const r of regions) cx.strokeRect(r.x, r.y, r.w, r.h);
+    }
+    const previewUrl = c.toDataURL();
+
+    return `
+      <div class="result-card">
+        <div class="img-wrap">
+          <img src="${previewUrl}" alt="${f.name}">
+          <div class="overlay">
+            <button class="btn btn-blue btn-sm" data-idx="${i}" onclick="openManual(${i})">手动微调</button>
+          </div>
+        </div>
+        <div class="info">
+          <span>${f.name}</span>
+          <span class="detected">${regions.length > 0 ? '检测到 ' + regions.length + ' 处水印' : '未检测到水印'}</span>
+        </div>
+      </div>`;
+  }).join('');
+
+  detectCount.textContent = totalRegions + '处水印';
+  document.getElementById('btnProcess').disabled = false;
+  document.getElementById('btnProcessAll').disabled = files.every(f => !f.mask || f.mask.every(v => !v));
+}
+
+// ==================== Process All ====================
+async function processAll() {
+  const fillRadius = parseInt(document.getElementById('fillRadius').value);
+  progressWrap.style.display = 'block';
+  comparePanel.style.display = 'block';
+  compareContent.innerHTML = '';
+
+  let totalPixels = 0;
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    progressText.textContent = `正在处理：${f.name} (${i + 1}/${files.length})...`;
+    progressFill.style.width = `${(i / files.length) * 100}%`;
+
+    if (!f.mask || f.mask.every(v => !v)) { f.result = null; continue; }
+
+    const { result: imgData, count } = inpaint(f.img, f.mask, f.sw, f.sh);
+    f.result = imgData;
+    totalPixels += count;
+
+    // Show comparison
+    const resultCanvas = document.createElement('canvas'); resultCanvas.width = f.sw; resultCanvas.height = f.sh;
+    resultCanvas.getContext('2d').putImageData(imgData, 0, 0);
+    const origCanvas = document.createElement('canvas'); origCanvas.width = f.sw; origCanvas.height = f.sh;
+    origCanvas.getContext('2d').drawImage(f.img, 0, 0, f.sw, f.sh);
+
+    compareContent.innerHTML += `
+      <div class="compare-panel">
+        <img src="${origCanvas.toDataURL()}" alt="原图">
+        <span>${f.name} — 原图</span>
+      </div>
+      <div class="compare-panel">
+        <img src="${resultCanvas.toDataURL()}" alt="结果">
+        <span>${f.name} — 处理后 (移除 ${count} 像素)</span>
+      </div>`;
+  }
+
+  progressFill.style.width = '100%';
+  progressText.textContent = `处理完成！共处理 ${files.length} 张图片，移除 ${totalPixels} 个水印像素`;
+  setTimeout(() => { progressWrap.style.display = 'none'; }, 2000);
+
+  document.getElementById('btnDownloadAll').disabled = false;
+  detectCount.textContent = totalPixels + ' 像素已修复';
+  renderFileList();
+  toastMsg(`批量处理完成！${files.length} 张图片已处理`);
+}
+
+document.getElementById('btnProcessAll').addEventListener('click', processAll);
+document.getElementById('btnProcess').addEventListener('click', processAll);
+
+// ==================== Download All ====================
+document.getElementById('btnDownloadAll').addEventListener('click', () => {
+  files.forEach((f, i) => {
+    if (!f.result) return;
+    const c = document.createElement('canvas'); c.width = f.sw; c.height = f.sh;
+    c.getContext('2d').putImageData(f.result, 0, 0);
+    const link = document.createElement('a');
+    const baseName = f.name.replace(/\.\w+$/, '');
+    link.download = `${baseName}_去水印.png`;
+    link.href = c.toDataURL('image/png');
+    setTimeout(() => link.click(), i * 200);
+  });
+  toastMsg(`开始下载 ${files.filter(f => f.result).length} 张图片`);
+});
+
+// ==================== Manual Edit ====================
+function openManual(idx) {
+  currentManualId = files[idx].id;
+  const f = files[idx];
+  manualCanvas.width = f.sw; manualCanvas.height = f.sh;
+  mctx.drawImage(f.img, 0, 0, f.sw, f.sh);
+  if (f.mask) renderManualMask(f);
+  manualUndoStack = [mctx.getImageData(0, 0, f.sw, f.sh)];
+  manualModal.style.display = 'flex';
+}
+
+function renderManualMask(f) {
+  const idata = mctx.getImageData(0, 0, f.sw, f.sh);
+  for (let i = 0; i < f.mask.length; i++) {
+    if (f.mask[i]) { idata.data[i * 4] = Math.min(255, idata.data[i * 4] + 80); idata.data[i * 4 + 1] = Math.max(0, idata.data[i * 4 + 1] - 50); idata.data[i * 4 + 3] = 200; }
+  }
+  mctx.putImageData(idata, 0, 0);
+}
+
+manualCanvas.addEventListener('mousedown', e => { manualIsDrawing = true; manualDraw(e); });
+manualCanvas.addEventListener('mousemove', e => { if (manualIsDrawing) manualDraw(e); });
+manualCanvas.addEventListener('mouseup', () => { if (manualIsDrawing) { manualIsDrawing = false; manualUndoStack.push(mctx.getImageData(0, 0, manualCanvas.width, manualCanvas.height)); if (manualUndoStack.length > 30) manualUndoStack.shift(); } });
+manualCanvas.addEventListener('mouseleave', () => { if (manualIsDrawing) manualIsDrawing = false; });
+
+function manualDraw(e) {
+  const rect = manualCanvas.getBoundingClientRect();
+  const sx = manualCanvas.width / rect.width, sy = manualCanvas.height / rect.height;
+  const x = Math.floor((e.clientX - rect.left) * sx), y = Math.floor((e.clientY - rect.top) * sy);
+  const half = Math.floor(manualBrushSize / 2);
+
+  const f = files.find(f => f.id === currentManualId);
+  if (!f) return;
+
+  for (let dy = -half; dy <= half; dy++) {
+    for (let dx = -half; dx <= half; dx++) {
+      if (dx * dx + dy * dy > half * half) continue;
+      const px = x + dx, py = y + dy;
+      if (px < 0 || px >= f.sw || py < 0 || py >= f.sh) continue;
+      const idx = py * f.sw + px;
+      f.mask[idx] = manualDrawMode === 'draw' ? 1 : 0;
+    }
+  }
+  renderManualMask(f);
+}
+
+document.getElementById('btnManualDone').addEventListener('click', () => {
+  manualModal.style.display = 'none'; currentManualId = null;
+  renderPreviews(); previewPanel.style.display = 'block';
+  document.getElementById('btnProcessAll').disabled = false;
+  toastMsg('手动微调已保存，点击「全部去除」应用处理');
+});
+
+document.getElementById('btnManualClose').addEventListener('click', () => { manualModal.style.display = 'none'; currentManualId = null; });
+document.getElementById('btnManualDraw').addEventListener('click', function() { manualDrawMode = 'draw'; this.style.background = '#1f6feb'; this.style.color = '#fff'; document.getElementById('btnManualErase').style.background = 'transparent'; document.getElementById('btnManualErase').style.color = '#c9d1d9'; });
+document.getElementById('btnManualErase').addEventListener('click', function() { manualDrawMode = 'erase'; this.style.background = '#f85149'; this.style.color = '#fff'; document.getElementById('btnManualDraw').style.background = 'transparent'; document.getElementById('btnManualDraw').style.color = '#c9d1d9'; });
+document.getElementById('btnManualUndo').addEventListener('click', () => {
+  if (manualUndoStack.length > 1) { manualUndoStack.pop(); mctx.putImageData(manualUndoStack[manualUndoStack.length - 1], 0, 0); }
+});
+document.getElementById('manualBrushSize').addEventListener('input', function() { manualBrushSize = parseInt(this.value); document.getElementById('manualBrushVal').textContent = manualBrushSize + 'px'; });
+
+document.getElementById('btnManual').addEventListener('click', () => {
+  if (files.length === 0) return toastMsg('请先上传图片');
+  if (!files[0].mask) {
+    // Auto-detect first
+    const mode = document.getElementById('detectMode').value;
+    const sens = parseInt(document.getElementById('sensitivity').value);
+    for (const f of files) {
+      if (!f.mask) { const r = detectWatermarks(f.img, mode, sens); f.mask = r.mask; f.detectedRegions = r.regions; f.sw = r.sw; f.sh = r.sh; f.scaleX = r.scaleX; f.scaleY = r.scaleY; }
+    }
+  }
+  openManual(0);
+});
+
+// ==================== Misc ====================
+document.getElementById('btnClear').addEventListener('click', () => {
+  files = []; renderFileList(); previewPanel.style.display = 'none'; controls.style.display = 'none';
+  comparePanel.style.display = 'none'; compareContent.innerHTML = '';
+  document.getElementById('btnProcess').disabled = true; document.getElementById('btnDownloadAll').disabled = true;
+});
+
+document.getElementById('sensitivity').addEventListener('input', function() { document.getElementById('sensVal').textContent = this.value; });
+document.getElementById('fillRadius').addEventListener('input', function() { document.getElementById('radiusVal').textContent = this.value + 'px'; });
+
+function toastMsg(msg) {
+  toast.textContent = msg; toast.style.display = 'block';
+  setTimeout(() => { toast.style.display = 'none'; }, 2500);
+}
+</script>
+</body>
+</html>
